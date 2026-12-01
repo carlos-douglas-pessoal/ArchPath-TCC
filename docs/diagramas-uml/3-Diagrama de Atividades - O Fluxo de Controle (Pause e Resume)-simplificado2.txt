@@ -1,0 +1,45 @@
+@startuml
+skinparam dpi 180
+skinparam defaultFontSize 13
+skinparam padding 6
+skinparam activity {
+  BackgroundColor White
+  BorderColor Black
+  ArrowColor Black
+}
+
+title Controle Assíncrono da FSM
+
+start
+
+:POST /api/simulacao/iniciar (valida e cria sessão);
+if (Válido e OCIOSO?) then (não)
+  :HTTP 400 / 409;
+  stop
+endif
+
+:Adquirir locks e iniciar em RODANDO;
+
+while (Sessão ativa?) is (sim)
+  if (Estado == PAUSADO?) then (sim)
+    :Aguardar _control_changed\n(resume -> RODANDO | step -> AGUARDANDO_STEP);
+  else (não)
+    :Aguardar 1,5 s (asyncio.sleep);
+  endif
+
+  :Executar transição atômica (Journey.advance);
+
+  if (Terminal (Page Fault, 21ª etapa ou erro)?) then (sim)
+    :Publicar FINALIZADO (ERRO ou FINALIZACAO);
+    break
+  elseif (Pause ou Step ativo?) then (sim)
+    :Publicar PAUSADO e sinalizar _paused / _step_completed;
+  else (não)
+    :Publicar TRANSICAO (RODANDO);
+  endif
+endwhile (não)
+
+:Liberar sessão e retornar a OCIOSO;
+
+stop
+@enduml

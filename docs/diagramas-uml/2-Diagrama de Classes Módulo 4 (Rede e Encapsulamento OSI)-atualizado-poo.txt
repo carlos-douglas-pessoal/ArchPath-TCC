@@ -1,0 +1,223 @@
+@startuml
+skinparam classAttributeIconSize 0
+left to right direction
+
+title Módulo 4 - Rede e Encapsulamento OSI
+
+package "Contrato público da jornada" {
+  interface ComponenteSimulado <<Protocol>> {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class ComponentMessage <<frozen dataclass>> {
+    + tecla_entrada: str
+    + scancode: str
+    + cenario_memoria: MemoryScenario
+    + cabecalhos: tuple[str, ...]
+  }
+
+  class ComponentResult <<frozen dataclass>> {
+    + data_updates: dict[str, object]
+    + continue_journey: bool
+  }
+
+  class SimulationData <<TypedDict, total=False>> {
+    + payload_rede: str
+    + protocolo_aplicacao: str
+    + dados_codificados: bool
+    + formato_codificacao: str
+    + sessao_rede_estabelecida: bool
+    + id_sessao_rede: str
+    + cabecalhos: list[str]
+    + transporte: str
+    + porta_origem: int
+    + porta_destino: int
+    + ip_origem: str
+    + ip_destino: str
+    + mac_origem: str
+    + mac_destino: str
+    + quadro_ethernet: bool
+    + fila_fifo: list[str]
+    + fifo_liberada: bool
+    + quadros_na_fila: int
+    + phy_conversao_concluida: bool
+    + sinais_phy: str
+    + transmissao_externa: bool
+  }
+
+  class _SimpleComponent {
+    + last_result: ComponentResult | None
+    # _finish(updates: dict[str, object], continue_journey: bool = True): ComponentResult
+  }
+
+  class Journey {
+    + advance(session: SimulationSession): SimulationEvent
+  }
+
+  class ComponentRegistry {
+    + get(name: str): ComponenteSimulado
+  }
+}
+
+package "Transições efetivas da rede e saída física" {
+  class L7Aplicacao {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class L6Apresentacao {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class L5Sessao {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class L4Transporte {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class L3Rede {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class ControladorMAC {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class SRAM {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class ControladorPHY {
+    + process(message: ComponentMessage): ComponentResult
+  }
+}
+
+package "Classes registradas, sem transição própria" {
+  class BarramentoExpansao <<registrado>> {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class ConectorSaida <<registrado>> {
+    + process(message: ComponentMessage): ComponentResult
+  }
+}
+
+package "Componente interno composto" {
+  class FrameEthernet {
+    + montar(): list[str]
+    + process(message: ComponentMessage): ComponentResult
+  }
+}
+
+ComponenteSimulado <|.. L7Aplicacao
+ComponenteSimulado <|.. L6Apresentacao
+ComponenteSimulado <|.. L5Sessao
+ComponenteSimulado <|.. L4Transporte
+ComponenteSimulado <|.. L3Rede
+ComponenteSimulado <|.. ControladorMAC
+ComponenteSimulado <|.. SRAM
+ComponenteSimulado <|.. ControladorPHY
+ComponenteSimulado <|.. BarramentoExpansao
+ComponenteSimulado <|.. ConectorSaida
+
+_SimpleComponent <|-- L7Aplicacao
+_SimpleComponent <|-- L6Apresentacao
+_SimpleComponent <|-- L5Sessao
+_SimpleComponent <|-- L4Transporte
+_SimpleComponent <|-- L3Rede
+_SimpleComponent <|-- ControladorMAC
+_SimpleComponent <|-- SRAM
+_SimpleComponent <|-- ControladorPHY
+_SimpleComponent <|-- BarramentoExpansao
+_SimpleComponent <|-- ConectorSaida
+
+Journey --> ComponentRegistry : resolve uma transição por vez
+ComponentRegistry --> ComponenteSimulado : retorna implementação
+Journey ..> ComponentMessage : instancia a partir da sessão
+Journey --> ComponentResult : mescla data_updates no snapshot
+
+ControladorMAC *-- FrameEthernet : composição efetiva
+
+L7Aplicacao ..> ComponentResult
+L6Apresentacao ..> ComponentResult
+L5Sessao ..> ComponentResult
+L4Transporte ..> ComponentResult
+L3Rede ..> ComponentResult
+ControladorMAC ..> ComponentResult
+SRAM ..> ComponentResult
+ControladorPHY ..> ComponentResult
+
+note as SequenciaRede
+  Sequência efetiva da rede:
+  L7Aplicacao -> L6Apresentacao -> L5Sessao
+  -> L4Transporte -> L3Rede -> ControladorMAC
+  -> SRAM -> ControladorPHY
+
+  Cada componente corresponde a uma transição independente
+  publicada por Journey/SSE.
+
+  A fase de Rede termina em SRAM.
+  A próxima fase começa em ControladorPHY.
+
+  BarramentoExpansao não inicia uma transição própria.
+  ConectorSaida não existe na jornada efetiva;
+  está registrado nesta versão como componente estrutural vazio.
+
+  O registry resolve L7_Aplicacao -> L7Aplicacao,
+  L6_Apresentacao -> L6Apresentacao,
+  L5_Sessao -> L5Sessao,
+  L4_Transporte -> L4Transporte e
+  L3_Rede -> L3Rede.
+end note
+
+note bottom of L4Transporte
+  L4Transporte adiciona "UDP" a cabecalhos.
+  Publica transporte="UDP", porta_origem=49152
+  e porta_destino=9000.
+end note
+
+note bottom of L3Rede
+  L3Rede adiciona "IP" a cabecalhos.
+  Publica endereços IP didáticos ilustrativos.
+  Não realiza roteamento externo ou transmissão real.
+end note
+
+note bottom of ControladorMAC
+  ControladorMAC compõe internamente FrameEthernet.
+  O frame cria fila_fifo=["quadro didático"] e
+  quadro_ethernet=true, além dos MACs ilustrativos.
+  O CRC/FCS e o frame não são cálculos de rede reais.
+end note
+
+note bottom of SRAM
+  SRAM representa a FIFO didática.
+  Publica fifo_liberada=true e quadros_na_fila=0.
+  Não há fila concorrente ou prioridade implementada.
+end note
+
+note bottom of ControladorPHY
+  ControladorPHY publica:
+  phy_conversao_concluida=true,
+  sinais_phy="sinais_fisicos_simulados" e
+  transmissao_externa=false.
+
+  Estes marcos são observação pedagógica,
+  não transmissão externa ou sinalização física real.
+
+  Como é a 21ª transição, a jornada encerra a sessão:
+  tipo_evento=FINALIZACAO,
+  status_fsm=FINALIZADO e resultado=sucesso.
+end note
+
+legend bottom
+  |= Símbolo |= Significado |
+  | <|-- | generalização/herança de _SimpleComponent |
+  | <|.. | realização de ComponenteSimulado |
+  | *-- | composição interna efetiva |
+  | --> | coordenação do orquestrador |
+  | ..> | criação ou retorno de contrato |
+  | <<registrado>> | instanciado no registry, não usado como transição |
+endlegend
+
+@enduml

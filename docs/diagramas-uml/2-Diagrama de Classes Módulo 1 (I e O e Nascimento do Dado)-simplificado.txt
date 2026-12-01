@@ -1,0 +1,132 @@
+@startuml
+skinparam classAttributeIconSize 0
+left to right direction
+
+title Módulo 1 - Nascimento do Dado e I/O
+
+package "Contrato da jornada" {
+  interface ComponenteSimulado <<Protocol>> {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class ComponentMessage <<frozen dataclass>> {
+    + tecla_entrada: str
+    + scancode: str
+  }
+
+  class ComponentResult <<frozen dataclass>> {
+    + data_updates: dict[str, object]
+    + continue_journey: bool
+  }
+
+  class _SimpleComponent {
+    # _finish(updates: dict[str, object], continue_journey: bool = True): ComponentResult
+  }
+}
+
+package "Nascimento do dado" {
+  class MatrizContatos {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class MicrocontroladorTeclado {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class CaboConexao {
+    + process(message: ComponentMessage): ComponentResult
+  }
+}
+
+package "I/O" {
+  class PortaFisica {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class ControladorInterface {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class Chipset {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class APIC {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class BarramentoSistema {
+    + process(message: ComponentMessage): ComponentResult
+  }
+}
+
+class Journey {
+  + advance(session: SimulationSession): SimulationEvent
+}
+
+class ComponentRegistry {
+  + get(name: str): ComponenteSimulado
+}
+
+ComponenteSimulado <|.. MatrizContatos
+ComponenteSimulado <|.. MicrocontroladorTeclado
+ComponenteSimulado <|.. CaboConexao
+ComponenteSimulado <|.. PortaFisica
+ComponenteSimulado <|.. ControladorInterface
+ComponenteSimulado <|.. Chipset
+ComponenteSimulado <|.. APIC
+ComponenteSimulado <|.. BarramentoSistema
+
+_SimpleComponent <|-- MatrizContatos
+_SimpleComponent <|-- MicrocontroladorTeclado
+_SimpleComponent <|-- CaboConexao
+_SimpleComponent <|-- PortaFisica
+_SimpleComponent <|-- ControladorInterface
+_SimpleComponent <|-- Chipset
+_SimpleComponent <|-- APIC
+_SimpleComponent <|-- BarramentoSistema
+
+Journey --> ComponentRegistry : resolve a transição
+ComponentRegistry --> ComponenteSimulado : retorna o componente
+
+MatrizContatos ..> ComponentResult
+MicrocontroladorTeclado ..> ComponentResult
+CaboConexao ..> ComponentResult
+PortaFisica ..> ComponentResult
+ControladorInterface ..> ComponentResult
+Chipset ..> ComponentResult
+APIC ..> ComponentResult
+BarramentoSistema ..> ComponentResult
+
+note bottom
+  Sequência efetiva de uma transição por componente:
+  MatrizContatos -> MicrocontroladorTeclado -> CaboConexao
+  -> PortaFisica -> ControladorInterface -> Chipset
+  -> APIC -> BarramentoSistema
+
+  Journey.advance() seleciona o componente e cria uma
+  ComponentMessage a partir da SimulationSession.
+  Cada componente devolve ComponentResult.data_updates.
+  Journey mescla essas atualizações no estado da sessão.
+
+  Marcos didáticos principais:
+  circuito fechado e variação de tensão;
+  scancode gerado e transmissão por pulsos;
+  scancode recebido e decodificado;
+  IRQ levantada pelo APIC;
+  dado disponibilizado no barramento do sistema.
+
+  Os componentes não acessam diretamente o estado privado
+  de outros componentes nem o snapshot da sessão.
+  A composição interna futura não altera o contrato público.
+end note
+
+legend bottom
+  |= Símbolo |= Significado |
+  | <|-- | herança de _SimpleComponent |
+  | <|.. | implementação de ComponenteSimulado |
+  | --> | coordenação da jornada |
+  | ..> | retorno ou dependência de contrato |
+endlegend
+
+@enduml

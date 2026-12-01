@@ -1,0 +1,210 @@
+@startuml
+skinparam classAttributeIconSize 0
+left to right direction
+
+title Módulo 3 - Memória, Page Fault e DMA
+
+package "Contrato público da jornada" {
+  interface ComponenteSimulado <<Protocol>> {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class ComponentMessage <<frozen dataclass>> {
+    + tecla_entrada: str
+    + scancode: str
+    + cenario_memoria: MemoryScenario
+    + cabecalhos: tuple[str, ...]
+  }
+
+  class ComponentResult <<frozen dataclass>> {
+    + data_updates: dict[str, object]
+    + continue_journey: bool
+  }
+
+  class SimulationData <<TypedDict, total=False>> {
+    + endereco_virtual: str
+    + endereco_fisico: str
+    + pagina_mapeada: bool
+    + page_fault: bool
+    + buffer_alocado: bool
+    + buffer_endereco_inicio: str
+    + buffer_endereco_fim: str
+    + dma_executado: bool
+    + dma_leu_buffer: bool
+    + dma_usou_cpu: bool
+    + barramento_expansao: str
+  }
+
+  class Journey {
+    + advance(session: SimulationSession): SimulationEvent
+  }
+
+  class ComponentRegistry {
+    + get(name: str): ComponenteSimulado
+  }
+
+  class _SimpleComponent {
+    + last_result: ComponentResult | None
+    # _finish(updates: dict[str, object], continue_journey: bool = True): ComponentResult
+  }
+}
+
+package "Transições efetivas da jornada" {
+  class GerenciadorMemoria {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class BufferTemporario {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class ControladorDMA {
+    + process(message: ComponentMessage): ComponentResult
+  }
+}
+
+package "Classes efetivas internas ou registradas" {
+  class TabelaPaginas {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class ComposedTabelaPaginas <<composição disponível, não registrada>> {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class DiretorioPaginas {
+    + consultar(endereco_virtual: str): str
+  }
+
+  class EntradaTabelaPaginas {
+    + traduzir(endereco_virtual: str): str
+  }
+
+  class TLB {
+    + consultar(endereco_virtual: str): str
+  }
+
+  class MemoriaRAM {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class CanalDMA {
+    + transferir(): bool
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class ContadorDMA {
+    + iniciar(): bool
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class BarramentoExpansao <<registrado, não é transição>> {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class BarramentoMemoria <<registrado, não é transição>> {
+    + process(message: ComponentMessage): ComponentResult
+  }
+}
+
+ComponenteSimulado <|.. GerenciadorMemoria
+ComponenteSimulado <|.. TabelaPaginas
+ComponenteSimulado <|.. BufferTemporario
+ComponenteSimulado <|.. ControladorDMA
+ComponenteSimulado <|.. MemoriaRAM
+ComponenteSimulado <|.. BarramentoExpansao
+ComponenteSimulado <|.. BarramentoMemoria
+
+_SimpleComponent <|-- GerenciadorMemoria
+_SimpleComponent <|-- BufferTemporario
+_SimpleComponent <|-- ControladorDMA
+_SimpleComponent <|-- TabelaPaginas
+_SimpleComponent <|-- DiretorioPaginas
+_SimpleComponent <|-- EntradaTabelaPaginas
+_SimpleComponent <|-- TLB
+_SimpleComponent <|-- MemoriaRAM
+_SimpleComponent <|-- CanalDMA
+_SimpleComponent <|-- ContadorDMA
+_SimpleComponent <|-- BarramentoExpansao
+_SimpleComponent <|-- BarramentoMemoria
+
+TabelaPaginas <|-- ComposedTabelaPaginas
+
+ComponenteSimulado <|.. CanalDMA
+ComponenteSimulado <|.. ContadorDMA
+
+Journey --> ComponentRegistry : resolve componente
+ComponentRegistry --> ComponenteSimulado : retorna implementação
+Journey --> ComponentResult : recebe e mescla data_updates
+Journey ..> ComponentMessage : instancia por transição
+
+GerenciadorMemoria o-- TabelaPaginas : tabela injetada
+ComposedTabelaPaginas *-- DiretorioPaginas
+ComposedTabelaPaginas *-- EntradaTabelaPaginas
+ComposedTabelaPaginas *-- TLB
+
+ControladorDMA *-- CanalDMA : composição efetiva
+ControladorDMA *-- ContadorDMA : composição efetiva
+
+GerenciadorMemoria ..> ComponentResult
+BufferTemporario ..> ComponentResult
+ControladorDMA ..> ComponentResult
+
+note as SequenciaDaJornada
+  Sequência efetiva da jornada:
+  GerenciadorMemoria -> BufferTemporario -> ControladorDMA
+
+  BarramentoMemoria não possui transição própria na jornada.
+  BarramentoExpansao não possui transição própria na jornada.
+  Ambos existem no registry, mas o BarramentoExpansao é representado
+  pelo dado barramento_expansao produzido pelo ControladorDMA.
+end note
+
+note bottom of GerenciadorMemoria
+  Cenário normal:
+  TabelaPaginas produz endereco_virtual 0x1000,
+  endereco_fisico 0x1A2B e pagina_mapeada = true.
+  Resultado entregue em ComponentResult.data_updates.
+
+  Cenário page_fault:
+  TabelaPaginas produz page_fault = true,
+  pagina_mapeada = false e buffer_alocado = false,
+  com continue_journey = false.
+
+  Journey reconhece GerenciadorMemoria + continue_journey=false
+  como evento terminal ERRO/FINALIZADO.
+  Não executa BufferTemporario, DMA ou rede.
+end note
+
+note bottom of BufferTemporario
+  BufferTemporario é uma transição separada no cenário normal.
+  Seus marcos didáticos são buffer_alocado,
+  buffer_endereco_inicio = 0x1A2B
+  e buffer_endereco_fim = 0x1A2C.
+
+  MemoriaRAM existe no registry, mas não participa como
+  transição efetiva da jornada nesta versão.
+end note
+
+note bottom of ControladorDMA
+  O DMA didático usa CanalDMA e ContadorDMA internamente.
+  O snapshot registra dma_executado, dma_leu_buffer,
+  dma_usou_cpu = false e
+  barramento_expansao = "PCIe (representação didática)".
+
+  Não há ciclo adicional da CPU nem hardware DMA completo.
+  Não há transição separada de BarramentoExpansao.
+end note
+
+legend bottom
+  |= Símbolo |= Significado |
+  | <|-- | generalização/herança entre classes |
+  | <|.. | realização de ComponenteSimulado |
+  | *-- | composição efetiva |
+  | o-- | agregação/injeção de implementação |
+  | --> | coordenação disponível no componente |
+  | ..> | resultado/contrato público |
+  | <<registrado>> | instanciado no registry, não usado como transição |
+endlegend
+
+@enduml

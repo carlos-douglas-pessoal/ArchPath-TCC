@@ -1,0 +1,212 @@
+@startuml
+title ArchPath - Diagrama de Componentes POO Atualizado
+skinparam componentStyle uml2
+left to right direction
+
+package "Frontend React + TypeScript + Vite" {
+  [App e visualização didática] as Frontend
+  [Controle de iniciar/pause/resume/step] as VisualControle
+  [Visualização de fase e componente] as VisualFase
+  [Visualização de CPU] as VisualCPU
+  [Visualização de memória e Page Fault] as VisualMemoria
+  [Visualização de rede e estado terminal] as VisualRede
+  [Fila visual de eventos e reconexão] as VisualEventos
+}
+
+package "Camada HTTP/SSE" {
+  [API REST\n/api/simulacao] as API
+  [Rota de controle\ne status] as RotasREST
+  [Rota SSE /eventos] as RotaSSE
+  [Schemas Pydantic\nde requisição e evento] as Schemas
+  [SimulationEventPayload] as ContratoEvento
+}
+
+package "Aplicação" {
+  [SimulationManager\nsessão, FSM e _run_motor] as Manager
+  [EventHistory\nsequência, replay e subscribers] as EventHistory
+}
+
+package "Domínio Orientado a Objetos" {
+  [SimulationSession\nSimulationState\ne SimulationData] as Session
+  [JourneyPhase\ne JourneyComponent] as Enums
+  [Journey\nsequência de transições] as Journey
+  [ComponentRegistry] as Registry
+  [ComponentMessage\ne ComponentResult] as Contratos
+
+  package "I/O e nascimento do dado" {
+    [MatrizContatos] as Matriz
+    [MicrocontroladorTeclado] as Micro
+    [CaboConexao] as Cabo
+    [PortaFisica] as Porta
+    [ControladorInterface] as Interface
+    [Chipset] as Chipset
+    [APIC] as APIC
+    [BarramentoSistema] as Barramento
+  }
+
+  package "CPU e sistema operacional" {
+    [CPU\nfetch/decode/execute] as CPU
+    [UnidadeControle] as UC
+    [ULA] as ULA
+    [Registrador] as Registrador
+    [DriverTecladoOS] as Driver
+  }
+
+  package "Memória" {
+    [GerenciadorMemoria] as GerMemoria
+    [TabelaPaginas] as Tabela
+    [ComposedTabelaPaginas\nimplementação alternativa] as TabelaComposta
+    [BarramentoMemoria] as BarramentoMem
+    [MemoriaRAM] as RAM
+    [BufferTemporario] as Buffer
+  }
+
+  package "Transferência DMA" as PkgDMA {
+    [ControladorDMA] as ControladorDMA
+    [CanalDMA] as CanalDMA
+    [ContadorDMA] as ContadorDMA
+    [BarramentoExpansao] as BarramentoDMA
+  }
+
+  package "Rede e saída física" {
+    [L7Aplicacao] as L7
+    [L6Apresentacao] as L6
+    [L5Sessao] as L5
+    [L4Transporte UDP] as L4
+    [L3Rede IP] as L3
+    [ControladorMAC] as MAC
+    [FrameEthernet] as Frame
+    [SRAM/FIFO] as FIFO
+    [ControladorPHY] as PHY
+    [ConectorSaida] as Conector
+  }
+}
+
+' Frontend
+Frontend -- VisualControle
+Frontend -- VisualFase
+Frontend -- VisualCPU
+Frontend -- VisualMemoria
+Frontend -- VisualRede
+Frontend -- VisualEventos
+VisualControle .right.> RotasREST : "HTTP POST iniciar/pause/resume/step"
+VisualFase .right.> API : "GET status"
+VisualEventos .left.> RotaSSE : "EventSource / SSE"
+
+' HTTP/SSE
+API -- RotasREST
+API -- RotaSSE
+RotasREST --> Schemas
+RotaSSE --> Schemas
+RotasREST --> Manager : "valida, serializa e controla"
+RotaSSE --> EventHistory : "subscribe / replay"
+Manager --> EventHistory : "publish"
+EventHistory --> ContratoEvento : "valida e serializa evento"
+ContratoEvento ..> Schemas
+
+' Aplicação e domínio
+Manager *-- Session : "mantém no máximo uma sessão ativa"
+Manager --> Journey : "executa avanço conforme controles"
+Journey --> Registry : "resolve componente da transição"
+Journey --> Session : "atualiza dados e estado terminal"
+Journey ..> Contratos : "envia / recebe"
+Enums --> Journey
+
+' I/O
+Registry --> Matriz
+Registry --> Micro
+Registry --> Cabo
+Registry --> Porta
+Registry --> Interface
+Registry --> Chipset
+Registry --> APIC
+Registry --> Barramento
+Journey --> Matriz : "ComponentMessage /\nComponentResult"
+Journey --> Micro : "ComponentMessage /\nComponentResult"
+Journey --> Cabo : "ComponentMessage /\nComponentResult"
+Journey --> Porta : "ComponentMessage /\nComponentResult"
+Journey --> Interface : "ComponentMessage /\nComponentResult"
+Journey --> Chipset : "ComponentMessage /\nComponentResult"
+Journey --> APIC : "ComponentMessage /\nComponentResult"
+Journey --> Barramento : "ComponentMessage /\nComponentResult"
+
+' CPU e SO
+Registry --> CPU
+Registry --> Driver
+Journey --> CPU : "ComponentMessage /\nComponentResult\n(alias UnidadeControle)"
+CPU *-- UC
+CPU *-- ULA
+CPU *-- Registrador
+CPU --> UC : "decode(scancode)"
+CPU --> ULA : "execute(instruction)"
+CPU --> Registrador : "write(resultado)"
+Journey --> Driver : "tradução scancode → caractere"
+
+' Memória
+Registry --> GerMemoria
+Registry --> Tabela
+Registry --> BarramentoMem
+Registry --> RAM
+Registry --> Buffer
+Journey --> GerMemoria : "ComponentMessage /\nComponentResult"
+Journey --> Buffer : "ComponentMessage /\nComponentResult"
+GerMemoria *-- Tabela : "implementação padrão"
+GerMemoria ..> TabelaComposta : "alternativa injetável"
+
+' DMA
+Registry --> ControladorDMA
+Registry --> BarramentoDMA
+ControladorDMA *-- CanalDMA
+ControladorDMA *-- ContadorDMA
+Journey --> ControladorDMA : "ComponentMessage /\nComponentResult"
+
+' Rede
+Registry --> L7
+Registry --> L6
+Registry --> L5
+Registry --> L4
+Registry --> L3
+Registry --> MAC
+Registry --> FIFO
+Registry --> PHY
+Registry --> Conector
+Journey --> L7 : "ComponentMessage /\nComponentResult\n(payload)"
+Journey --> L6 : "ComponentMessage /\nComponentResult\n(codificação)"
+Journey --> L5 : "ComponentMessage /\nComponentResult\n(sessão)"
+Journey --> L4 : "ComponentMessage /\nComponentResult\n(UDP)"
+Journey --> L3 : "ComponentMessage /\nComponentResult\n(IP)"
+Journey --> MAC : "ComponentMessage /\nComponentResult\n(quadro Ethernet)"
+MAC *-- Frame
+Journey --> FIFO : "ComponentMessage /\nComponentResult\n(fila da NIC)"
+Journey --> PHY : "ComponentMessage /\nComponentResult"
+
+note bottom of Manager
+  FSM e _run_motor são responsabilidades internas de SimulationManager,
+  não componentes/classes independentes.
+  Pause aguarda a transição em curso; resume retoma; step
+  executa exatamente uma transição somente enquanto PAUSADO.
+  A implementação usa locks e eventos asyncio, sem busy-wait.
+end note
+
+note bottom of Registry
+  Registry mantém instâncias dos componentes concretos.
+  ComponentMessage contém entrada, scancode, cenário e cabeçalhos.
+  ComponentResult devolve data_updates e continue_journey.
+  BarramentoExpansao e ConectorSaida são estruturais/registrados,
+  mas não são chamados diretamente pelas transições atuais.
+  A implementação simples pode ser substituída por composição
+  sem alterar resultado público, sequência ou evento SSE.
+end note
+
+note bottom of EventHistory
+  Mantém em memória a sessão atual/última concluída.
+  Cada evento recebe id <sessao_id>:<sequencia>.
+  Last-Event-ID permite replay sem persistência após reinício.
+end note
+
+note bottom of Frontend
+  Consumidor passivo de status e SSE.
+  Não mantém a FSM, não decide a próxima transição
+  e não altera o ritmo lógico do motor.
+end note
+@enduml

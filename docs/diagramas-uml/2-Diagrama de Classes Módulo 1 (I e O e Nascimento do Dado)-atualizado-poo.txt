@@ -1,0 +1,222 @@
+@startuml
+skinparam classAttributeIconSize 0
+left to right direction
+
+title Módulo 1 - Nascimento do Dado e I/O
+
+package "Contrato público da jornada" {
+  interface ComponenteSimulado <<Protocol>> {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class ComponentMessage <<frozen dataclass>> {
+    + tecla_entrada: str
+    + scancode: str
+    + cenario_memoria: MemoryScenario
+    + cabecalhos: tuple[str, ...]
+  }
+
+  class ComponentResult <<frozen dataclass>> {
+    + data_updates: dict[str, object]
+    + continue_journey: bool
+  }
+
+  class _SimpleComponent {
+    + last_result: ComponentResult?
+    # _finish(updates: dict[str, object], continue_journey: bool = True): ComponentResult
+  }
+
+  class SimulationData <<TypedDict, total=False>> {
+    + circuito_fechado: bool
+    + linha_ativa: int
+    + coluna_ativa: int
+    + variacao_tensao: str
+    + scancode: str
+    + scancode_gerado: str
+    + protocolo_periferico: str
+    + pulsos_diferenciais: bool
+    + protocolo_transmissao: str
+    + pulsos_recebidos: bool
+    + porta_conectada: bool
+    + scancode_recebido: str
+    + interface_decodificada: bool
+    + dado_retido_no_chipset: bool
+    + chipset_ocupado: bool
+    + irq_levantada: bool
+    + irq_prioridade: int
+    + dado_no_barramento_sistema: bool
+    + via_liberada: bool
+  }
+
+  class SimulationSession {
+    + data: dict[str, object]
+  }
+
+  class Journey {
+    + advance(session: SimulationSession): SimulationEvent
+  }
+
+  class ComponentRegistry {
+    + get(name: str): ComponenteSimulado
+  }
+}
+
+package "MVP efetivo - nascimento do dado" {
+  class MatrizContatos {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class MicrocontroladorTeclado {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class CaboConexao {
+    + process(message: ComponentMessage): ComponentResult
+  }
+}
+
+package "MVP efetivo - I/O" {
+  class PortaFisica {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class ControladorInterface {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class Chipset {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class APIC {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class BarramentoSistema {
+    + process(message: ComponentMessage): ComponentResult
+  }
+}
+
+ComponenteSimulado <|.. MatrizContatos
+ComponenteSimulado <|.. MicrocontroladorTeclado
+ComponenteSimulado <|.. CaboConexao
+ComponenteSimulado <|.. PortaFisica
+ComponenteSimulado <|.. ControladorInterface
+ComponenteSimulado <|.. Chipset
+ComponenteSimulado <|.. APIC
+ComponenteSimulado <|.. BarramentoSistema
+
+_SimpleComponent <|-- MatrizContatos
+_SimpleComponent <|-- MicrocontroladorTeclado
+_SimpleComponent <|-- CaboConexao
+_SimpleComponent <|-- PortaFisica
+_SimpleComponent <|-- ControladorInterface
+_SimpleComponent <|-- Chipset
+_SimpleComponent <|-- APIC
+_SimpleComponent <|-- BarramentoSistema
+
+Journey --> ComponentRegistry : resolve componente da transição
+ComponentRegistry --> ComponenteSimulado : retorna objeto
+Journey --> SimulationSession : lê contexto e mescla data_updates
+SimulationSession *-- SimulationData : data
+
+MatrizContatos ..> ComponentResult
+MicrocontroladorTeclado ..> ComponentResult
+CaboConexao ..> ComponentResult
+PortaFisica ..> ComponentResult
+ControladorInterface ..> ComponentResult
+Chipset ..> ComponentResult
+APIC ..> ComponentResult
+BarramentoSistema ..> ComponentResult
+
+note as SequenciaDidatica
+  Sequência efetiva de transições:
+  1. MatrizContatos
+  2. MicrocontroladorTeclado
+  3. CaboConexao
+  4. PortaFisica
+  5. ControladorInterface
+  6. Chipset
+  7. APIC
+  8. BarramentoSistema
+
+  Cada elemento ocupa uma transição completa da jornada.
+  O step avançado por SimulationManager executa exatamente uma
+  transição e publica o evento correspondente.
+end note
+
+note bottom of MicrocontroladorTeclado
+  MVP didático:
+  o scancode é obtido de ComponentMessage.scancode,
+  já definido pela sessão, e publicado em
+  scancode/scancode_gerado.
+
+  Não há tabela interna, HID real, break code ou
+  transmissão elétrica completa nesta versão.
+end note
+
+note bottom of APIC
+  O APIC didático produz irq_levantada e irq_prioridade.
+  Esta representação é um marco do snapshot;
+  não existe uma classe interna de IRQ no MVP.
+end note
+
+note bottom of BarramentoSistema
+  O barramento didático publica
+  dado_no_barramento_sistema e via_liberada.
+
+  A entrega à próxima fase não ocorre por uma chamada direta
+  deste objeto aos componentes adjacentes. Journey.advance()
+  cria uma nova ComponentMessage e resolve a transição seguinte.
+end note
+
+note bottom
+  Comportamento público e isolamento:
+  Cada componente recebe ComponentMessage, executa process(),
+  devolve ComponentResult e não muta diretamente SimulationSession.
+  Journey.advance() aplica result.data_updates em session.data.
+  O evento público mostra a composição do estado em estado_do_dado.
+
+  Extensões futuras:
+  matriz, microcontrolador, cabo, porta, interface, chipset,
+  APIC e barramento podem incorporar objetos internos especializados.
+  Essas composições devem preservar process(), ComponentMessage,
+  ComponentResult e os marcos públicos do snapshot.
+  Não há classes internas implementadas adicionais neste diagrama.
+
+  Resumo das mudanças:
+  1. Corrige o contrato para ComponenteSimulado.process(),
+     ComponentMessage e ComponentResult.
+  2. Remove DadoSessao e MensagemDado como classes efetivas.
+  3. Modela SimulationData como estado tipado acumulado.
+  4. Inclui Journey e ComponentRegistry como mediadores reais.
+  5. Remove setas entre componentes adjacentes como chamadas diretas.
+  6. Inclui todas as classes concretas herdando _SimpleComponent.
+  7. Mantém APIC, IRQ e barramento como marcos didáticos do MVP.
+  8. Documenta extensões internas apenas como evolução futura.
+
+  Fontes:
+  - docs-archpath-poo/contrato-implementacao-poo.md
+  - docs-archpath-poo/documento-ers.md
+  - docs-archpath-poo/prd-poo.md
+  - backend/app/domain/components.py
+  - backend/app/domain/journey.py
+  - backend/app/domain/models.py
+  - backend/app/application/simulation_manager.py
+  - backend/app/api/schemas/events.py
+  - backend/tests/unit/test_component_objects.py
+  - backend/tests/unit/test_journey.py
+  - backend/tests/integration/test_simulation_api.py
+  - frontend/src/simulation.ts
+  - frontend/src/App.tsx
+end note
+
+legend bottom
+  |= Símbolo |= Significado |
+  | <|-- | herança de _SimpleComponent |
+  | <|.. | implementação de ComponenteSimulado |
+  | *-- | composição do estado/session |
+  | ..> | retorno ou dependência de contrato |
+endlegend
+
+@enduml

@@ -1,0 +1,285 @@
+@startuml
+skinparam classAttributeIconSize 0
+left to right direction
+
+title Arquitetura Simplificada das Classes - Jornada Completa (Módulos 1 a 4)
+
+package "Contrato da jornada" {
+  interface ComponenteSimulado <<Protocol>> {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class ComponentMessage <<frozen dataclass>> {
+    + tecla_entrada: str
+    + scancode: str
+    + cenario_memoria: MemoryScenario
+    + cabecalhos: tuple[str, ...]
+  }
+
+  class ComponentResult <<frozen dataclass>> {
+    + data_updates: dict[str, object]
+    + continue_journey: bool
+  }
+
+  class _SimpleComponent {
+    # _finish(updates: dict[str, object], continue_journey: bool = True): ComponentResult
+  }
+
+  class SimulationSession {
+    + data: dict[str, object]
+  }
+
+  class Journey {
+    + advance(session: SimulationSession): SimulationEvent
+  }
+
+  class ComponentRegistry {
+    + get(name: str): ComponenteSimulado
+  }
+}
+
+package "Módulo 1 - Nascimento do dado e I/O" {
+  class MatrizContatos {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class MicrocontroladorTeclado {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class CaboConexao {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class PortaFisica {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class ControladorInterface {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class Chipset {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class APIC {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class BarramentoSistema {
+    + process(message: ComponentMessage): ComponentResult
+  }
+}
+
+package "Módulo 2 - CPU e tradução" {
+  class CPU {
+    + process(message: ComponentMessage): ComponentResult
+    + fetch(scancode: str): str
+    + decode(scancode: str): InstrucaoDidatica
+    + execute(instruction: InstrucaoDidatica): str
+  }
+
+  class UnidadeControle {
+    + decode(scancode: str): InstrucaoDidatica
+  }
+
+  class ULA {
+    + execute(instruction: InstrucaoDidatica): str
+  }
+
+  class Registrador {
+    + write(value: str): None
+  }
+
+  class InstrucaoDidatica <<frozen dataclass>> {
+    + operacao: str
+    + argumento: str
+  }
+
+  class DriverTecladoOS {
+    + process(message: ComponentMessage): ComponentResult
+  }
+}
+
+package "Módulo 3 - Memória e DMA" {
+  class GerenciadorMemoria {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class TabelaPaginas {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class BufferTemporario {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class ControladorDMA {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class CanalDMA {
+    + transferir(): bool
+  }
+
+  class ContadorDMA {
+    + iniciar(): bool
+  }
+}
+
+package "Módulo 4 - Rede e saída física" {
+  class L7Aplicacao {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class L6Apresentacao {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class L5Sessao {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class L4Transporte {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class L3Rede {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class ControladorMAC {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class FrameEthernet {
+    + montar(): list[str]
+  }
+
+  class SRAM {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class ControladorPHY {
+    + process(message: ComponentMessage): ComponentResult
+  }
+}
+
+Journey --> ComponentRegistry : resolve uma transição
+ComponentRegistry --> ComponenteSimulado : retorna componente
+Journey --> SimulationSession : lê dados e aplica data_updates
+Journey ..> ComponentMessage : cria a mensagem da transição
+Journey --> ComponentResult : recebe o resultado
+
+ComponenteSimulado <|.. MatrizContatos
+ComponenteSimulado <|.. MicrocontroladorTeclado
+ComponenteSimulado <|.. CaboConexao
+ComponenteSimulado <|.. PortaFisica
+ComponenteSimulado <|.. ControladorInterface
+ComponenteSimulado <|.. Chipset
+ComponenteSimulado <|.. APIC
+ComponenteSimulado <|.. BarramentoSistema
+ComponenteSimulado <|.. CPU
+ComponenteSimulado <|.. DriverTecladoOS
+ComponenteSimulado <|.. GerenciadorMemoria
+ComponenteSimulado <|.. TabelaPaginas
+ComponenteSimulado <|.. BufferTemporario
+ComponenteSimulado <|.. ControladorDMA
+ComponenteSimulado <|.. L7Aplicacao
+ComponenteSimulado <|.. L6Apresentacao
+ComponenteSimulado <|.. L5Sessao
+ComponenteSimulado <|.. L4Transporte
+ComponenteSimulado <|.. L3Rede
+ComponenteSimulado <|.. ControladorMAC
+ComponenteSimulado <|.. SRAM
+ComponenteSimulado <|.. ControladorPHY
+
+_SimpleComponent <|-- MatrizContatos
+_SimpleComponent <|-- MicrocontroladorTeclado
+_SimpleComponent <|-- CaboConexao
+_SimpleComponent <|-- PortaFisica
+_SimpleComponent <|-- ControladorInterface
+_SimpleComponent <|-- Chipset
+_SimpleComponent <|-- APIC
+_SimpleComponent <|-- BarramentoSistema
+_SimpleComponent <|-- CPU
+_SimpleComponent <|-- UnidadeControle
+_SimpleComponent <|-- ULA
+_SimpleComponent <|-- Registrador
+_SimpleComponent <|-- DriverTecladoOS
+_SimpleComponent <|-- GerenciadorMemoria
+_SimpleComponent <|-- TabelaPaginas
+_SimpleComponent <|-- BufferTemporario
+_SimpleComponent <|-- ControladorDMA
+_SimpleComponent <|-- CanalDMA
+_SimpleComponent <|-- ContadorDMA
+_SimpleComponent <|-- L7Aplicacao
+_SimpleComponent <|-- L6Apresentacao
+_SimpleComponent <|-- L5Sessao
+_SimpleComponent <|-- L4Transporte
+_SimpleComponent <|-- L3Rede
+_SimpleComponent <|-- ControladorMAC
+_SimpleComponent <|-- FrameEthernet
+_SimpleComponent <|-- SRAM
+_SimpleComponent <|-- ControladorPHY
+
+CPU *-- UnidadeControle : composição interna
+CPU *-- ULA : composição interna
+CPU *-- Registrador : composição interna
+CPU --> UnidadeControle : decode(scancode)
+UnidadeControle --> InstrucaoDidatica : cria
+CPU --> ULA : execute(instruction)
+CPU --> Registrador : write(resultado)
+
+GerenciadorMemoria o-- TabelaPaginas : tabela injetada
+ControladorDMA *-- CanalDMA : composição interna
+ControladorDMA *-- ContadorDMA : composição interna
+ControladorMAC *-- FrameEthernet : composição interna
+
+note as SequenciaCompleta
+  Sequência efetiva da jornada:
+  MatrizContatos -> MicrocontroladorTeclado -> CaboConexao
+  -> PortaFisica -> ControladorInterface -> Chipset
+  -> APIC -> BarramentoSistema
+  -> UnidadeControle/CPU -> DriverTecladoOS
+  -> GerenciadorMemoria -> BufferTemporario
+  -> ControladorDMA
+  -> L7Aplicacao -> L6Apresentacao -> L5Sessao
+  -> L4Transporte -> L3Rede -> ControladorMAC
+  -> SRAM -> ControladorPHY
+
+  Journey.advance() executa uma transição completa por vez.
+  Cada componente recebe ComponentMessage, retorna ComponentResult
+  e não altera diretamente o estado privado da sessão.
+end note
+
+note bottom
+  Marcos didáticos principais:
+  scancode, interrupção APIC e barramento do sistema;
+  ciclo interno fetch, decode e execute da CPU;
+  caractere traduzido pelo sistema operacional;
+  endereço virtual/físico e alocação do buffer;
+  DMA sem ciclos adicionais da CPU;
+  cabeçalhos UDP/IP, quadro Ethernet didático e sinais simulados.
+
+  Page Fault é terminal: não executa o buffer, DMA ou rede.
+  Na conclusão normal, a transição final do ControladorPHY
+  registra tipo_evento=FINALIZACAO e status_fsm=FINALIZADO.
+
+  Barramentos de memória/expansão e ConectorSaida existem no
+  registry, mas não são transições independentes desta jornada.
+  Composições futuras não alteram o contrato externo.
+end note
+
+legend bottom
+  |= Símbolo |= Significado |
+  | <|-- | generalização/herança de _SimpleComponent |
+  | <|.. | realização de ComponenteSimulado |
+  | *-- | composição interna efetiva |
+  | o-- | agregação/injeção |
+  | --> | coordenação da jornada |
+  | ..> | criação ou retorno de contrato |
+endlegend
+
+@enduml

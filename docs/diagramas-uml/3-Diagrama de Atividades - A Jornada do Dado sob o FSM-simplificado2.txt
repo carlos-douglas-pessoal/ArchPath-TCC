@@ -1,0 +1,54 @@
+@startuml
+skinparam dpi 150
+skinparam defaultFontSize 11
+skinparam activity {
+  BackgroundColor White
+  BorderColor Black
+  ArrowColor Black
+}
+
+title Jornada do Dado sob a FSM (Fluxo Principal)
+
+start
+
+:POST /api/simulacao/iniciar;
+if (Entrada válida e motor OCIOSO?) then (não)
+  :Retornar HTTP 400 ou 409;
+  stop
+endif
+
+:Criar sessão e iniciar em RODANDO;
+
+while (Sessão ativa?) is (sim)
+  if (Estado == PAUSADO?) then (sim)
+    :Aguardar resume ou step\n(resume retoma; step passa por AGUARDANDO_STEP);
+  else (não)
+    :Aguardar intervalo de 1,5 s;
+  endif
+
+  :Journey.advance()\n(Registry -> Message -> process() -> Snapshot);
+
+  if (Page Fault na transição 11?) then (sim)
+    :Publicar ERRO (status_fsm = FINALIZADO)\nno EventHistory (SSE -> Frontend);
+    break
+  elseif (Transição 21 concluída?) then (sim)
+    :Publicar FINALIZACAO (status_fsm = FINALIZADO)\nno EventHistory (SSE -> Frontend);
+    break
+  else (não)
+    :Publicar TRANSICAO no EventHistory\n(SSE -> Frontend);
+  endif
+endwhile (não)
+
+:Liberar sessão e retornar motor a OCIOSO;
+
+stop
+
+legend bottom
+  |= Regra |= Comportamento |
+  | 8 Fases / 21 Transições | Cada comando step avança exatamente 1 componente |
+  | Page Fault (Transição 11) | Interrompe antes do Buffer, DMA e Rede |
+  | Conclusão Normal (Transição 21) | Encerra no ControladorPHY com sucesso |
+  | Comunicação SSE | Backend publica eventos; Frontend apenas consome |
+endlegend
+
+@enduml

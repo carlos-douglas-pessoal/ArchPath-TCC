@@ -1,0 +1,172 @@
+@startuml
+skinparam classAttributeIconSize 0
+left to right direction
+
+title Módulo 2 - CPU e Tradução (modelo efetivo MVP e extensões futuras)
+
+package "Contrato público da jornada" {
+  interface ComponenteSimulado <<Protocol>> {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class ComponentMessage <<frozen dataclass>> {
+    + tecla_entrada: str
+    + scancode: str
+    + cenario_memoria: MemoryScenario
+    + cabecalhos: tuple[str, ...]
+  }
+
+  class ComponentResult <<frozen dataclass>> {
+    + data_updates: dict[str, object]
+    + continue_journey: bool
+  }
+
+  class SimulationData <<TypedDict, total=False>> {
+    + scancode: str
+    + interrupcao_atendida: bool
+    + registradores: dict[str, str]
+    + cpu_ciclos_simulados: int
+    + cpu_fetch_executado: bool
+    + cpu_decode_executado: bool
+    + cpu_execute_executado: bool
+    + driver_assumiu_controle: bool
+    + caractere_traduzido: str
+  }
+
+  class SimulationSession {
+    + data: dict[str, object]
+  }
+
+  class Journey {
+    + advance(session: SimulationSession): SimulationEvent
+  }
+
+  class ComponentRegistry {
+    + get(name: str): ComponenteSimulado
+  }
+}
+
+package "MVP efetivo" {
+  class _SimpleComponent {
+    + last_result: ComponentResult?
+    # _finish(updates: dict[str, object], continue_journey: bool = True): ComponentResult
+  }
+
+  class BarramentoSistema {
+    + process(message: ComponentMessage): ComponentResult
+  }
+
+  class CPU {
+    + process(message: ComponentMessage): ComponentResult
+    + fetch(scancode: str): str
+    + decode(scancode: str): InstrucaoDidatica
+    + execute(instruction: InstrucaoDidatica): str
+  }
+
+  class InstrucaoDidatica <<frozen dataclass>> {
+    + operacao: str
+    + argumento: str
+  }
+
+  class UnidadeControle {
+    + decode(scancode: str): InstrucaoDidatica
+  }
+
+  class ULA {
+    + execute(instruction: InstrucaoDidatica): str
+  }
+
+  class Registrador {
+    + value: str | None
+    + write(value: str): None
+  }
+
+  class DriverTecladoOS {
+    + process(message: ComponentMessage): ComponentResult
+  }
+}
+
+ComponenteSimulado <|.. BarramentoSistema
+ComponenteSimulado <|.. CPU
+ComponenteSimulado <|.. DriverTecladoOS
+_SimpleComponent <|-- BarramentoSistema
+_SimpleComponent <|-- CPU
+_SimpleComponent <|-- UnidadeControle
+_SimpleComponent <|-- ULA
+_SimpleComponent <|-- Registrador
+_SimpleComponent <|-- DriverTecladoOS
+
+Journey --> ComponentRegistry : resolve o componente
+Journey --> SimulationSession : lê dados e mescla\nComponentResult.data_updates
+ComponentRegistry --> ComponenteSimulado : retorna implementação
+
+BarramentoSistema ..> ComponentResult
+CPU ..> ComponentResult
+DriverTecladoOS ..> ComponentResult
+
+CPU *-- UnidadeControle : composição efetiva MVP
+CPU *-- ULA : composição efetiva MVP
+CPU *-- Registrador : composição efetiva MVP
+
+CPU --> UnidadeControle : decode(scancode)
+UnidadeControle --> InstrucaoDidatica : cria
+CPU --> InstrucaoDidatica : recebe
+CPU --> ULA : execute(instruction)
+ULA --> InstrucaoDidatica : lê argumento
+CPU --> Registrador : write(scancode)
+
+SimulationSession *-- SimulationData : data
+
+note as JornadaNote
+  Comportamento efetivo da jornada:
+  - O motor executa UMA transição completa da fase CPU.
+  - CPU.process() encadeia internamente fetch, decode e execute.
+  - Os três métodos são responsabilidades internas/visíveis no objeto,
+    mas não são três transições externas da jornada.
+  - Os flags cpu_fetch_executado, cpu_decode_executado,
+    cpu_execute_executado e registradores são publicados no snapshot.
+  - A classe UnidadeControle NÃO substitui nem executa o objeto CPU:
+    o registry resolve o nome didático UnidadeControle para CPU.
+  - DriverTecladoOS ocorre como transição separada na fase
+    Sistema Operacional.
+  - Nenhum componente escreve diretamente SimulationSession ou seu snapshot.
+    Journey.advance() mescla ComponentResult.data_updates em session.data.
+end note
+
+legend bottom
+  |= Símbolo |= Significado |
+  | composição sólida | objeto interno já instanciado no MVP |
+  | associação pontilhada | dependência de contrato ou implementação |
+endlegend
+
+note bottom
+  Resumo das mudanças:
+  1. Remove nomes conceituais de classes externas não presentes no contrato:
+     MensagemCPU/ResultadoCPU/DadoSessao/EstadoDaSessao.
+  2. Adota ComponentMessage, ComponentResult, SimulationData e o protocolo process().
+  3. Separa a transição pública da CPU do ciclo interno fetch/decode/execute.
+  4. Representa a composição efetiva atual de UC, ULA e Registrador.
+  5. Remove MemoriaCache: não há lastro no código ou nos requisitos vigentes.
+  6. Remove dependências inexistentes entre barramento/CPU, ULA/registrador
+     e componentes/snapshot da sessão.
+  7. Corrige assinaturas Python e marca dataclasses frozen.
+  8. Mostra UnidadeControle como responsabilidade interna/alias público
+     da transição CPU, não como objeto que substitui CPU.
+  9. Isola o DriverTecladoOS na transição seguinte.
+
+  Fontes:
+  - docs-archpath-poo/contrato-implementacao-poo.md
+  - docs-archpath-poo/documento-ers.md
+  - docs-archpath-poo/prd-poo.md
+  - backend/app/domain/components.py
+  - backend/app/domain/journey.py
+  - backend/app/domain/models.py
+  - backend/app/api/schemas/events.py
+  - backend/app/api/schemas/simulation.py
+  - backend/tests/unit/test_component_objects.py
+  - backend/tests/unit/test_journey.py
+  - frontend/src/simulation.ts
+  - frontend/src/App.tsx
+end note
+
+@enduml

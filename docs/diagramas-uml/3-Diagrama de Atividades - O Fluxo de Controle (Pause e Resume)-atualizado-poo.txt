@@ -1,0 +1,224 @@
+@startuml
+skinparam activity {
+  BackgroundColor White
+  BorderColor Black
+  ArrowColor Black
+}
+
+title Fluxo de Controle - Início, Pause, Resume e Step
+
+|Frontend|
+start
+:Consultar GET /api/simulacao/status;
+if (Resposta da API?) then (404 OCIOSO)
+  :Exibir OCIOSO;
+else (200 ativo)
+  :Exibir RODANDO, PAUSADO ou AGUARDANDO_STEP;
+endif
+
+|API REST|
+:Receber POST /api/simulacao/iniciar;
+:Pydantic valida payload;
+if (Payload válido?) then (não)
+  :Responder HTTP 400;
+  stop
+else (sim)
+  |SimulationManager|
+  :Adquirir command_lock;
+  :Adquirir state_lock;
+  if (Já existe sessão ativa?) then (sim)
+    :Liberar state_lock;
+    :Liberar command_lock;
+    |API REST|
+    :Responder HTTP 409;
+    stop
+  else (não)
+    :Criar SimulationSession;
+    :Inicializar EventHistory;
+    :Criar tarefa assíncrona do motor;
+    :Liberar state_lock;
+    :Liberar command_lock;
+    |API REST|
+    :Responder InicioResponse RODANDO;
+  endif
+endif
+
+fork
+  |Motor da Jornada|
+  while (Existe sessão ativa?) is (sim)
+    |Motor da Jornada|
+    if (Modo interno PAUSED?) then (sim)
+      :Aguardar _control_changed;
+    else
+      :Aguardar intervalo de 1,5 s;
+    endif
+
+    :Journey.advance();
+    note right
+      Journey.advance() resolve o componente,
+      cria o ComponentMessage, executa process(),
+      aplica ComponentResult.data_updates,
+      incrementa transition_index e cria
+      o SimulationEvent de domínio.
+    end note
+
+    |SimulationManager|
+    if (Falha irrecuperável da transição?) then (sim)
+      :Criar evento ERRO;
+      :Aplicar status_fsm=FINALIZADO;
+      :Publicar único frame no EventHistory;
+      if (Modo interno STEP?) then (sim)
+        :Liberar _step_completed;
+      endif
+      :Liberar sessão ativa;
+      break
+    elseif (Journey event_type ERRO?) then (sim)
+      :Aplicar status_fsm=FINALIZADO;
+      :Publicar único frame no EventHistory;
+      if (Modo interno STEP?) then (sim)
+        :Liberar _step_completed;
+      endif
+      :Liberar sessão ativa;
+      break
+    elseif (Journey event_type FINALIZACAO?) then (sim)
+      :Aplicar status_fsm=FINALIZADO;
+      :Publicar único frame no EventHistory;
+      if (Modo interno STEP?) then (sim)
+        :Liberar _step_completed;
+      endif
+      :Liberar sessão ativa;
+      break
+    else
+      if (Modo interno STEP?) then (sim)
+        :Aplicar status_fsm=PAUSADO;
+        :Definir modo interno PAUSED;
+      elseif (Modo interno PAUSED?) then (sim)
+        :Aplicar status_fsm=PAUSADO;
+      else
+        :Aplicar status_fsm=RODANDO;
+      endif
+
+      :Publicar único frame no EventHistory;
+
+      if (Modo interno STEP?) then (sim)
+        :Liberar _step_completed;
+      elseif (Modo interno PAUSED?) then (sim)
+        :Liberar _paused;
+      endif
+    endif
+  endwhile (não)
+
+fork again
+  |Frontend|
+  :Conectar GET /api/simulacao/eventos;
+  while (Evento terminal recebido?) is (não)
+    :Receber frame SSE;
+    :Aplicar replay por Last-Event-ID;
+    :Atualizar componente, fase e estado do dado;
+  endwhile (sim)
+  :Exibir o resultado terminal;
+end fork
+
+stop
+
+detach
+
+partition "Comando POST /api/simulacao/pause" {
+  |API REST|
+  :Receber POST /api/simulacao/pause;
+  |SimulationManager|
+  :Adquirir command_lock;
+  :Adquirir state_lock;
+  if (session.state == RODANDO?) then (não)
+    :Liberar locks;
+    |API REST|
+    :Responder HTTP 400;
+  else (sim)
+    :Definir modo interno PAUSED;
+    :Limpar _paused;
+    :Limpar _control_changed;
+    :Liberar state_lock;
+    :Aguardar _paused;
+    :session.state=PAUSADO;
+    :Liberar command_lock;
+    |API REST|
+    :Responder HTTP 200 PAUSADO;
+  endif
+}
+
+detach
+
+partition "Comando POST /api/simulacao/resume" {
+  |API REST|
+  :Receber POST /api/simulacao/resume;
+  |SimulationManager|
+  :Adquirir command_lock;
+  :Adquirir state_lock;
+  if (session.state == PAUSADO?) then (não)
+    :Liberar locks;
+    |API REST|
+    :Responder HTTP 400;
+  else (sim)
+    :Definir modo interno RUNNING;
+    :session.state=RODANDO;
+    :Liberar state_lock;
+    :Sinalizar _control_changed;
+    :Liberar command_lock;
+    |API REST|
+    :Responder HTTP 200 RODANDO;
+  endif
+}
+
+detach
+
+partition "Comando POST /api/simulacao/step" {
+  |API REST|
+  :Receber POST /api/simulacao/step;
+  |SimulationManager|
+  :Adquirir command_lock;
+  :Adquirir state_lock;
+  if (session.state == PAUSADO?) then (não)
+    :Liberar locks;
+    |API REST|
+    :Responder HTTP 400;
+  else (sim)
+    :Definir modo interno STEP;
+    :session.state=AGUARDANDO_STEP;
+    :Liberar state_lock;
+    :Sinalizar _control_changed;
+    :Aguardar _step_completed;
+    :Ler o evento já publicado pelo motor;
+    if (Sessão terminal?) then (sim)
+      :Liberar command_lock;
+      |API REST|
+      :Responder HTTP 200 FINALIZADO;
+    else
+      :Liberar command_lock;
+      |API REST|
+      :Responder HTTP 200 PAUSADO;
+    endif
+  endif
+}
+
+legend bottom
+  |= Estado público |= Significado |
+  | RODANDO | Motor avança continuamente |
+  | PAUSADO | Motor aguarda resume ou step |
+  | AGUARDANDO_STEP | Step está executando uma transição |
+  | FINALIZADO | Evento terminal publicado |
+  | OCIOSO | Não há sessão ativa |
+
+  |= Modo interno do motor |= Significado |
+  | RUNNING | Execução contínua |
+  | PAUSED | Aguardando controle |
+  | STEP | Uma transição solicitada |
+  | STOPPED | shutdown interno do serviço |
+
+  |= HTTP |= Significado |
+  | 400 | Payload ou estado incompatível |
+  | 409 | Sessão já ativa em iniciar |
+  | 500 | Falha interna durante transição |
+  | 404 | GET /status sem sessão ativa |
+endlegend
+
+@enduml

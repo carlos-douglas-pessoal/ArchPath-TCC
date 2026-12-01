@@ -1,0 +1,156 @@
+@startuml
+skinparam activity {
+  BackgroundColor White
+  BorderColor Black
+  ArrowColor Black
+}
+
+title Jornada do Dado sob o FSM - arquitetura efetiva
+
+start
+
+:Receber POST /api/simulacao/iniciar;
+if (Entrada válida e não há sessão ativa?) then (não)
+  :Responder 400, 422 ou 409;
+  stop
+else (sim)
+  :Criar SimulationSession;
+  :Inicializar EventHistory;
+endif
+
+:Motor entra em RODANDO;
+
+fork
+  partition "Backend - execução por transição" {
+    while (Há sessão ativa e não terminal?) is (sim)
+      if (Motor está PAUSADO?) then (sim)
+        :Aguardar resume ou POST /api/simulacao/step;
+        if (POST /api/simulacao/step recebido?) then (sim)
+          :Registrar estado transitório AGUARDANDO_STEP;
+        endif
+      else
+        :Aguardar intervalo de 1,5 s;
+      endif
+
+      partition "Executar exatamente uma transição" {
+        :Ler próxima entrada em Journey;
+        :ComponentRegistry.get(nome da transição);
+        note right
+          Aliases efetivos:
+          UnidadeControle -> CPU;
+          L7_Aplicacao -> L7Aplicacao;
+          L6_Apresentacao -> L6Apresentacao;
+          L5_Sessao -> L5Sessao;
+          L4_Transporte -> L4Transporte;
+          L3_Rede -> L3Rede.
+        end note
+
+        :Instanciar ComponentMessage;
+        :Executar ComponenteSimulado.process();
+      }
+
+      if (Componente.process lançou exceção irrecuperável?) then (sim)
+        partition "Falha interna terminal" {
+          :Criar SimulationEvent tipo ERRO;
+          :status_fsm=FINALIZADO;
+          :resultado=erro;
+          :Publicar único frame no EventHistory;
+          :Liberar/remover sessão ativa;
+          :Retornar o motor a OCIOSO;
+          if (POST /api/simulacao/step estava aguardando?) then (sim)
+            :Responder HTTP 500;
+          endif
+        }
+        break
+      else
+        partition "Resultado normal da transição" {
+          :Obter ComponentResult;
+          :Mesclar data_updates em SimulationSession;
+          :Incrementar transition_index;
+        }
+
+        partition "Criar um único SimulationEvent" {
+          if (Page Fault na transição 11?) then (sim)
+            :tipo_evento=ERRO;
+            :status_fsm=FINALIZADO;
+            :resultado=erro;
+          elseif (Transição 21 concluída?) then (sim)
+            :tipo_evento=FINALIZACAO;
+            :status_fsm=FINALIZADO;
+            :resultado=sucesso;
+          else
+            :tipo_evento=TRANSICAO;
+            if (POST /api/simulacao/step foi executado?) then (sim)
+              :Definir status_fsm=PAUSADO após a transição;
+            else
+              :Definir status_fsm=RODANDO;
+            endif
+          endif
+
+          note right
+            Journey.advance() define tipo_evento e terminal_result.
+            SimulationManager aplica o status_fsm vigente da FSM
+            antes de converter e publicar o evento no EventHistory.
+          end note
+        }
+
+        :EventHistory publica o único frame SSE;
+        note right
+          O evento é publicado antes da espera seguinte
+          ou da limpeza da sessão terminal.
+        end note
+
+        if (Sessão terminal por Page Fault ou sucesso?) then (sim)
+          :Liberar/remover sessão ativa;
+          :Retornar o motor a OCIOSO;
+          break
+        endif
+      endif
+    endwhile (não)
+  }
+
+fork again
+  partition "Frontend - consumidor paralelo" {
+    :Conectar ao SSE;
+    while (Evento terminal recebido?) is (não)
+      :Receber evento publicado pelo backend;
+      :Atualizar componente, fase e estado do dado;
+    endwhile (sim)
+    :Exibir estado FINALIZADO;
+  }
+end fork
+
+stop
+
+detach
+
+partition "Referência das 21 transições" {
+  partition "Ordem por fase pedagógica" {
+    :1-3 Nascimento do dado;
+    :4-8 I/O;
+    :9 CPU;
+    :10 Sistema Operacional;
+    :11-12 Memória;
+    :13 DMA;
+    :14-20 Rede;
+    :21 Saída Física;
+  }
+
+  note right
+    Bloco apenas ilustrativo.
+    Não representa uma nova execução de etapas.
+  end note
+}
+
+legend bottom
+  |= Elemento |= Regra efetiva |
+  | Fase pedagógica | Agrupamento conceitual |
+  | Transição | Uma etapa completa de componente |
+  | POST /api/simulacao/step | Executa exatamente uma transição |
+  | Page Fault | Terminal na transição 11 |
+  | Conclusão normal | Terminal na transição 21 |
+  | SSE | Backend publica; frontend apenas consome |
+  | Ocioso | Não há sessão ativa |
+endlegend
+
+@enduml
